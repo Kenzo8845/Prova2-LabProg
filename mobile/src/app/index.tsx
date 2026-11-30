@@ -1,98 +1,197 @@
-import * as Device from 'expo-device';
-import { Platform, StyleSheet } from 'react-native';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import AsyncStorage from '@react-native-async-storage/async-storage';
+import { useCallback, useEffect, useState } from 'react';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
 
-import { AnimatedIcon } from '@/components/animated-icon';
-import { HintRow } from '@/components/hint-row';
-import { ThemedText } from '@/components/themed-text';
-import { ThemedView } from '@/components/themed-view';
-import { WebBadge } from '@/components/web-badge';
-import { BottomTabInset, MaxContentWidth, Spacing } from '@/constants/theme';
+const API_URL = 'http://192.168.1.11:8080';
+const CHAVE = 'pedidosIds';
 
-function getDevMenuHint() {
-  if (Platform.OS === 'web') {
-    return <ThemedText type="small">use browser devtools</ThemedText>;
-  }
-  if (Device.isDevice) {
+type Produto = { id: number; nome: string; descricao: string; preco: number; estoque: number };
+type Pedido = { id: number; data: string; produto: Produto; quantidade: number };
+
+async function mensagemDeErro(resposta: Response) {
+    try {
+        const corpo = await resposta.json();
+        let texto: string = corpo.erro;
+        const campos = corpo.campos ? Object.entries(corpo.campos).map(([c, m]) => `${c}: ${m}`) : [];
+        if (campos.length > 0) {
+            texto += '\n' + campos.join('\n');
+        }
+        return texto;
+    } catch {
+        return `Erro ${resposta.status}`;
+    }
+}
+
+function requisicao(url: string, opcoes?: RequestInit) {
+    const controle = new AbortController();
+    const timer = setTimeout(() => controle.abort(), 5000);
+    return fetch(url, { ...opcoes, signal: controle.signal }).finally(() => clearTimeout(timer));
+}
+
+async function lerIds(): Promise<number[]> {
+    const texto = await AsyncStorage.getItem(CHAVE);
+    return texto ? JSON.parse(texto) : [];
+}
+
+async function salvarIds(ids: number[]) {
+    await AsyncStorage.setItem(CHAVE, JSON.stringify(ids));
+}
+
+function formatarData(data: string) {
+    const [dia, hora] = data.split('T');
+    const [ano, mes, d] = dia.split('-');
+    return `${d}/${mes}/${ano} ${hora.slice(0, 5)}`;
+}
+
+export default function Index() {
+    const [produtos, setProdutos] = useState<Produto[]>([]);
+    const [pedidos, setPedidos] = useState<Pedido[]>([]);
+    const [produtoId, setProdutoId] = useState<number | null>(null);
+    const [quantidade, setQuantidade] = useState('');
+    const [erro, setErro] = useState('');
+    const [sucesso, setSucesso] = useState('');
+
+    const carregarProdutos = useCallback(async () => {
+        try {
+            const resposta = await requisicao(`${API_URL}/produtos`);
+            if (!resposta.ok) {
+                setErro(await mensagemDeErro(resposta));
+                return;
+            }
+            setProdutos(await resposta.json());
+        } catch {
+            setErro('Não foi possível conectar à API');
+        }
+    }, []);
+
+    const carregarPedidos = useCallback(async () => {
+        try {
+            const ids = await lerIds();
+            const encontrados: Pedido[] = [];
+            const validos: number[] = [];
+            for (const id of ids) {
+                const resposta = await requisicao(`${API_URL}/pedidos/${id}`);
+                if (resposta.ok) {
+                    encontrados.push(await resposta.json());
+                    validos.push(id);
+                } else if (resposta.status !== 404) {
+                    setErro(await mensagemDeErro(resposta));
+                    validos.push(id);
+                }
+            }
+            await salvarIds(validos);
+            setPedidos(encontrados);
+        } catch {
+            setErro('Não foi possível conectar à API');
+        }
+    }, []);
+
+    const recarregar = useCallback(async () => {
+        setErro('');
+        await carregarProdutos();
+        await carregarPedidos();
+    }, [carregarProdutos, carregarPedidos]);
+
+    useEffect(() => {
+        recarregar();
+    }, [recarregar]);
+
+    async function criarPedido() {
+        setErro('');
+        setSucesso('');
+        if (produtoId === null) {
+            setErro('Escolha um produto');
+            return;
+        }
+        try {
+            const resposta = await requisicao(`${API_URL}/pedidos`, {
+                method: 'POST',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ produtoId, quantidade: Number(quantidade) }),
+            });
+            if (!resposta.ok) {
+                setErro(await mensagemDeErro(resposta));
+                await carregarProdutos();
+                return;
+            }
+            const pedido: Pedido = await resposta.json();
+            const ids = await lerIds();
+            await salvarIds([...ids, pedido.id]);
+            setSucesso('Pedido criado');
+            setQuantidade('');
+            await recarregar();
+        } catch {
+            setErro('Não foi possível conectar à API');
+        }
+    }
+
+    async function cancelar(id: number) {
+        setErro('');
+        setSucesso('');
+        try {
+            const resposta = await requisicao(`${API_URL}/pedidos/${id}`, { method: 'DELETE' });
+            if (!resposta.ok && resposta.status !== 404) {
+                setErro(await mensagemDeErro(resposta));
+                return;
+            }
+            const ids = await lerIds();
+            await salvarIds(ids.filter((i) => i !== id));
+            setSucesso('Pedido cancelado');
+            await recarregar();
+        } catch {
+            setErro('Não foi possível conectar à API');
+        }
+    }
+
     return (
-      <ThemedText type="small">
-        shake device or press <ThemedText type="code">m</ThemedText> in terminal
-      </ThemedText>
+        <ScrollView contentContainerStyle={estilos.tela}>
+            <Text style={estilos.titulo}>Novo pedido</Text>
+            {erro !== '' && <Text style={estilos.erro}>{erro}</Text>}
+            {sucesso !== '' && <Text style={estilos.sucesso}>{sucesso}</Text>}
+            {produtos.length === 0 && erro === '' && <Text>Nenhum produto cadastrado</Text>}
+            {produtos.map((p) => (
+                <Pressable
+                    key={p.id}
+                    onPress={() => setProdutoId(p.id)}
+                    style={[estilos.item, produtoId === p.id && estilos.selecionado]}
+                >
+                    <Text>{p.nome} - R$ {p.preco} - estoque: {p.estoque}</Text>
+                    <Text>{p.descricao}</Text>
+                </Pressable>
+            ))}
+            <TextInput
+                style={estilos.campo}
+                placeholder="Quantidade"
+                keyboardType="numeric"
+                value={quantidade}
+                onChangeText={setQuantidade}
+            />
+            <Pressable style={estilos.botao} onPress={criarPedido}>
+                <Text style={estilos.textoBotao}>Fazer pedido</Text>
+            </Pressable>
+            <Text style={estilos.titulo}>Meus pedidos</Text>
+            {pedidos.map((p) => (
+                <Pressable key={p.id} style={estilos.item}>
+                    <Text>Pedido {p.id} - {formatarData(p.data)}</Text>
+                    <Text>{p.produto.nome} x {p.quantidade}</Text>
+                    <Pressable style={estilos.cancelar} onPress={() => cancelar(p.id)}>
+                        <Text style={estilos.textoBotao}>Cancelar</Text>
+                    </Pressable>
+                </Pressable>
+            ))}
+        </ScrollView>
     );
-  }
-  const shortcut = Platform.OS === 'android' ? 'cmd+m (or ctrl+m)' : 'cmd+d';
-  return (
-    <ThemedText type="small">
-      press <ThemedText type="code">{shortcut}</ThemedText>
-    </ThemedText>
-  );
 }
 
-export default function HomeScreen() {
-  return (
-    <ThemedView style={styles.container}>
-      <SafeAreaView style={styles.safeArea}>
-        <ThemedView style={styles.heroSection}>
-          <AnimatedIcon />
-          <ThemedText type="title" style={styles.title}>
-            Welcome to&nbsp;Expo
-          </ThemedText>
-        </ThemedView>
-
-        <ThemedText type="code" style={styles.code}>
-          get started
-        </ThemedText>
-
-        <ThemedView type="backgroundElement" style={styles.stepContainer}>
-          <HintRow
-            title="Try editing"
-            hint={<ThemedText type="code">src/app/index.tsx</ThemedText>}
-          />
-          <HintRow title="Dev tools" hint={getDevMenuHint()} />
-          <HintRow
-            title="Fresh start"
-            hint={<ThemedText type="code">npm run reset-project</ThemedText>}
-          />
-        </ThemedView>
-
-        {Platform.OS === 'web' && <WebBadge />}
-      </SafeAreaView>
-    </ThemedView>
-  );
-}
-
-const styles = StyleSheet.create({
-  container: {
-    flex: 1,
-    justifyContent: 'center',
-    flexDirection: 'row',
-  },
-  safeArea: {
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    alignItems: 'center',
-    gap: Spacing.three,
-    paddingBottom: BottomTabInset + Spacing.three,
-    maxWidth: MaxContentWidth,
-  },
-  heroSection: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    flex: 1,
-    paddingHorizontal: Spacing.four,
-    gap: Spacing.four,
-  },
-  title: {
-    textAlign: 'center',
-  },
-  code: {
-    textTransform: 'uppercase',
-  },
-  stepContainer: {
-    gap: Spacing.three,
-    alignSelf: 'stretch',
-    paddingHorizontal: Spacing.three,
-    paddingVertical: Spacing.four,
-    borderRadius: Spacing.four,
-  },
+const estilos = StyleSheet.create({
+    tela: { padding: 16, paddingTop: 48, gap: 8 },
+    titulo: { fontSize: 20, fontWeight: 'bold', marginTop: 8 },
+    erro: { color: 'red' },
+    sucesso: { color: 'green' },
+    item: { borderWidth: 1, borderColor: '#999', padding: 8, borderRadius: 4 },
+    selecionado: { backgroundColor: '#cde' },
+    campo: { borderWidth: 1, borderColor: '#999', padding: 8, borderRadius: 4 },
+    botao: { backgroundColor: '#235', padding: 12, borderRadius: 4, alignItems: 'center' },
+    cancelar: { backgroundColor: '#a22', padding: 8, borderRadius: 4, alignItems: 'center', marginTop: 4 },
+    textoBotao: { color: 'white' },
 });
