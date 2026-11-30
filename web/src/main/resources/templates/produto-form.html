@@ -1,0 +1,19 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="UTF-8">
+<title>Produto</title>
+</head>
+<body>
+<h1 th:text="${titulo}"></h1>
+<p><a th:href="@{/produtos}">Voltar</a></p>
+<p th:if="${erro}" th:text="${erro}" style="color:red"></p>
+<form th:action="@{${acao}}" method="post">
+<p>Nome: <input type="text" name="nome" th:value="${produto['nome']}"></p>
+<p>Descrição: <input type="text" name="descricao" th:value="${produto['descricao']}"></p>
+<p>Preço: <input type="text" name="preco" th:value="${produto['preco']}"></p>
+<p>Estoque: <input type="text" name="estoque" th:value="${produto['estoque']}"></p>
+<button type="submit">Salvar</button>
+</form>
+</body>
+</html>

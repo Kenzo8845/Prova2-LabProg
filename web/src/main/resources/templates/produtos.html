@@ -1,0 +1,37 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="UTF-8">
+<title>Produtos</title>
+</head>
+<body>
+<h1>Produtos</h1>
+<p><a th:href="@{/produtos}">Produtos</a> | <a th:href="@{/pedidos}">Pedidos</a></p>
+<p th:if="${erro}" th:text="${erro}" style="color:red"></p>
+<p th:if="${sucesso}" th:text="${sucesso}" style="color:green"></p>
+<p><a th:href="@{/produtos/novo}">Novo produto</a></p>
+<table border="1">
+<tr>
+<th>ID</th>
+<th>Nome</th>
+<th>Descrição</th>
+<th>Preço</th>
+<th>Estoque</th>
+<th>Ações</th>
+</tr>
+<tr th:each="p : ${produtos}">
+<td th:text="${p.id}"></td>
+<td th:text="${p.nome}"></td>
+<td th:text="${p.descricao}"></td>
+<td th:text="${p.preco}"></td>
+<td th:text="${p.estoque}"></td>
+<td>
+<a th:href="@{/produtos/{id}/editar(id=${p.id})}">Editar</a>
+<form th:action="@{/produtos/{id}/remover(id=${p.id})}" method="post" style="display:inline">
+<button type="submit">Remover</button>
+</form>
+</td>
+</tr>
+</table>
+</body>
+</html>

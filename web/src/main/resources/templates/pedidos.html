@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html xmlns:th="http://www.thymeleaf.org">
+<head>
+<meta charset="UTF-8">
+<title>Pedidos</title>
+</head>
+<body>
+<h1>Pedidos</h1>
+<p><a th:href="@{/produtos}">Produtos</a> | <a th:href="@{/pedidos}">Pedidos</a></p>
+<p th:if="${erro}" th:text="${erro}" style="color:red"></p>
+<table border="1">
+<tr>
+<th>ID</th>
+<th>Data</th>
+<th>Produto</th>
+<th>Quantidade</th>
+</tr>
+<tr th:each="p : ${pedidos}">
+<td th:text="${p.id}"></td>
+<td th:text="${p.data}"></td>
+<td th:text="${p.produto.nome}"></td>
+<td th:text="${p.quantidade}"></td>
+</tr>
+</table>
+</body>
+</html>
