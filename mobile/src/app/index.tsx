@@ -1,6 +1,6 @@
 import AsyncStorage from '@react-native-async-storage/async-storage';
 import { useCallback, useEffect, useState } from 'react';
-import { Pressable, ScrollView, StyleSheet, Text, TextInput } from 'react-native';
+import { Pressable, ScrollView, StyleSheet, Text, TextInput, RefreshControl} from 'react-native';
 
 const API_URL = 'http://192.168.1.11:8080';
 const CHAVE = 'pedidosIds';
@@ -50,6 +50,7 @@ export default function Index() {
     const [quantidade, setQuantidade] = useState('');
     const [erro, setErro] = useState('');
     const [sucesso, setSucesso] = useState('');
+    const [atualizando, setAtualizando] = useState(false);
 
     const carregarProdutos = useCallback(async () => {
         try {
@@ -95,6 +96,12 @@ export default function Index() {
     useEffect(() => {
         recarregar();
     }, [recarregar]);
+
+    async function puxarParaAtualizar() {
+    setAtualizando(true);
+    await recarregar();
+    setAtualizando(false);
+}
 
     async function criarPedido() {
         setErro('');
@@ -144,7 +151,9 @@ export default function Index() {
     }
 
     return (
-        <ScrollView contentContainerStyle={estilos.tela}>
+        <ScrollView 
+        contentContainerStyle={estilos.tela} 
+        refreshControl={<RefreshControl refreshing={atualizando} onRefresh={puxarParaAtualizar} />}>
             <Text style={estilos.titulo}>Novo pedido</Text>
             {erro !== '' && <Text style={estilos.erro}>{erro}</Text>}
             {sucesso !== '' && <Text style={estilos.sucesso}>{sucesso}</Text>}
